@@ -31,5 +31,6 @@ Each ADR records one decision: the context, what was decided, and what it costs.
 | [0026](0026-tool-catalog-skills.md) | Tool-catalog skills are delivered per session, never into vendor directories | Accepted; within [0023](0023-agent-session-sandbox.md) and [0024](0024-agent-sandbox-security-boundaries.md) |
 | [0027](0027-command-single-host-production.md) | AgentUX Command runs on one host in production | Accepted; within [0020](0020-command-workflows-without-temporal.md) and [0022](0022-core-command-responsibility-boundary.md) |
 | [0028](0028-guided-mission-intake.md) | Guided mission intake starts as a form, without a model | Accepted; within [0020](0020-command-workflows-without-temporal.md) and [0022](0022-core-command-responsibility-boundary.md) |
+| [0029](0029-a2a-outbound-delegation.md) | Outbound A2A delegation is a Command-run workflow step | Accepted; within [0025](0025-a2a-at-command-edge.md), [0020](0020-command-workflows-without-temporal.md) and [0027](0027-command-single-host-production.md) |
 
 New ADRs copy [`template.md`](template.md) and take the next number.
