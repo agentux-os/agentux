@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-10
-- **Relates to:** [agentux#58](https://github.com/agentux-os/agentux/issues/58), [agentux-core#155](https://github.com/agentux-os/agentux-core/issues/155), [agentux-core#156](https://github.com/agentux-os/agentux-core/issues/156), [agentux-protocol#26](https://github.com/agentux-os/agentux-protocol/issues/26) (agentux-protocol ADR 0022, signed commands: [agentux-protocol#27](https://github.com/agentux-os/agentux-protocol/pull/27), to be linked to its file once merged); within [0022](0022-core-command-responsibility-boundary.md), [0027](0027-command-single-host-production.md), [0030](0030-command-secrets-through-openbao.md) (merge 0030 first, so this link resolves)
+- **Relates to:** [agentux#58](https://github.com/agentux-os/agentux/issues/58), [agentux-core#155](https://github.com/agentux-os/agentux-core/issues/155), [agentux-core#156](https://github.com/agentux-os/agentux-core/issues/156), [agentux-protocol#26](https://github.com/agentux-os/agentux-protocol/issues/26) (agentux-protocol ADR 0022, signed commands: [agentux-protocol#27](https://github.com/agentux-os/agentux-protocol/pull/27), to be linked to its file once merged); within [0022](0022-core-command-responsibility-boundary.md), [0027](0027-command-single-host-production.md), [0030](0030-command-secrets-through-openbao.md)
 
 ## Context
 
