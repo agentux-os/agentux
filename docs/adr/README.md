@@ -33,6 +33,6 @@ Each ADR records one decision: the context, what was decided, and what it costs.
 | [0028](0028-guided-mission-intake.md) | Guided mission intake starts as a form, without a model | Accepted; within [0020](0020-command-workflows-without-temporal.md) and [0022](0022-core-command-responsibility-boundary.md) |
 | [0029](0029-a2a-outbound-delegation.md) | Outbound A2A delegation is a Command-run workflow step | Accepted; within [0025](0025-a2a-at-command-edge.md), [0020](0020-command-workflows-without-temporal.md) and [0027](0027-command-single-host-production.md) |
 | [0030](0030-command-secrets-through-openbao.md) | Command's secrets can come from OpenBao, as an optional integration | Proposed; within [0027](0027-command-single-host-production.md) and [0029](0029-a2a-outbound-delegation.md) |
-| [0031](0031-node-identity-with-mtls.md) | Nodes prove who they are with mTLS, with short-lived certificates from Command | Proposed; within [0022](0022-core-command-responsibility-boundary.md), [0027](0027-command-single-host-production.md) and [0030](0030-command-secrets-through-openbao.md) |
+| [0031](0031-node-identity-with-mtls.md) | Nodes prove who they are with mTLS, with short-lived certificates from Command | Accepted; within [0022](0022-core-command-responsibility-boundary.md), [0027](0027-command-single-host-production.md) and [0030](0030-command-secrets-through-openbao.md) |
 
 New ADRs copy [`template.md`](template.md) and take the next number.
