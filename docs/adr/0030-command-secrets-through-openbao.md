@@ -1,6 +1,6 @@
 # 0030. Command's secrets can come from OpenBao, as an optional integration
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-10
 - **Relates to:** [agentux-command#118](https://github.com/agentux-os/agentux-command/issues/118), [agentux-core#155](https://github.com/agentux-os/agentux-core/issues/155), [agentux-command#120](https://github.com/agentux-os/agentux-command/pull/120); within [0027](0027-command-single-host-production.md), [0029](0029-a2a-outbound-delegation.md); keys proposed in [0031](https://github.com/agentux-os/agentux/pull/59) and [agentux-protocol ADR 0022](https://github.com/agentux-os/agentux-protocol/pull/27) (links to their files once merged)
 
