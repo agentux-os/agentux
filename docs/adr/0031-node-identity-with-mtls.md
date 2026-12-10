@@ -2,15 +2,16 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-10
-- **Relates to:** [agentux#58](https://github.com/agentux-os/agentux/issues/58), [agentux-core#155](https://github.com/agentux-os/agentux-core/issues/155), [agentux-core#156](https://github.com/agentux-os/agentux-core/issues/156), [agentux-protocol#26](https://github.com/agentux-os/agentux-protocol/issues/26) ([agentux-protocol ADR 0022](https://github.com/agentux-os/agentux-protocol/pull/27)); within [0022](0022-core-command-responsibility-boundary.md), [0027](0027-command-single-host-production.md), [0030](0030-command-secrets-through-openbao.md)
+- **Relates to:** [agentux#58](https://github.com/agentux-os/agentux/issues/58), [agentux-core#155](https://github.com/agentux-os/agentux-core/issues/155), [agentux-core#156](https://github.com/agentux-os/agentux-core/issues/156), [agentux-protocol#26](https://github.com/agentux-os/agentux-protocol/issues/26) (agentux-protocol ADR 0022, signed commands: [agentux-protocol#27](https://github.com/agentux-os/agentux-protocol/pull/27), to be linked to its file once merged); within [0022](0022-core-command-responsibility-boundary.md), [0027](0027-command-single-host-production.md), [0030](0030-command-secrets-through-openbao.md) (merge 0030 first, so this link resolves)
 
 ## Context
 
-**How a node proves its identity today.** When a node enrolls, it spends a single-use token and receives a credential of its own: `auxn1_` followed by 256 random bits, pinned to one Command instance and revocable. Command keeps only its SHA-256. The node sends the credential as a bearer token on every connection (`POST /v1/protocol/messages` and the commands WebSocket, `/v1/protocol/connect`). Nodes that cannot enroll use static tokens from `AGENTUX_COMMAND_NODE_TOKENS` the same way. That has three weaknesses:
+**How a node proves its identity today.** When a node enrolls, it spends a single-use token and receives a credential of its own: `auxn1_` followed by 256 random bits, pinned to one Command instance and revocable. Command keeps only its SHA-256. The node sends the credential as a bearer token on every connection (`POST /v1/protocol/messages` and the commands WebSocket, `/v1/protocol/connect`). Nodes that cannot enroll use static tokens from `AGENTUX_COMMAND_NODE_TOKENS` the same way. That has two weaknesses:
 
 - **A copy is enough.** Anyone who copies the credential (a backup, a proxy log, a leaked disk) can act as the node. Nothing ties it to the machine.
 - **It crosses every hop.** Every connection carries it, so it is exposed wherever TLS ends.
-- **It lives in a file.** It sits in `~/.config/agentux/node.json`. A power loss right after enrollment could wipe it (agentux-core#156, fixed by syncing writes).
+
+The credential sits in `~/.config/agentux/node.json`. A power loss right after enrollment used to be able to wipe it; it is now written durably (agentux-core#156, fixed by agentux-core#158).
 
 **What changed recently:**
 - Nodes and Command now offer the hybrid post-quantum key exchange X25519MLKEM768 (agentux-core#157, agentux-command#120).
@@ -31,7 +32,7 @@ The key exchange protects confidentiality, but identity still rests on the beare
 ### Each node has a key that never leaves it
 
 - **Where the key is made.** The node generates it at enrollment.
-- **TPM when available.** Where the machine has a TPM 2.0, the key is created in it and cannot be exported. The TPM profile for PCs requires RSA and ECC NIST P-256; EdDSA is in the TCG algorithm registry but not required, and TPMs in use do not offer it. So TPM keys are ECDSA P-256.
+- **TPM when available.** Where the machine has a TPM 2.0, the key is created in it and cannot be exported. The TCG PC Client TPM profile (v1.06) requires RSA and ECC NIST P-256 and P-384. EdDSA is in the TCG algorithm registry but not in the profile, so it is optional and can not be relied on. TPM keys are therefore ECDSA P-256.
 - **Without a TPM.** The key is an Ed25519 file, mode 0600, written durably (#156).
 - **Signing.** The node signs TLS handshakes with the key. The key itself is never sent.
 
@@ -39,27 +40,42 @@ The key exchange protects confidentiality, but identity still rests on the beare
 
 - **Enrollment.** The single-use token now authorizes one certificate request (CSR) sent with the enrollment. Command checks the token, records the node and signs the CSR. It returns:
   - the node certificate;
-  - its CA certificate, which the node pins with the instance id;
-  - its command-signing public key, for [agentux-protocol#26](https://github.com/agentux-os/agentux-protocol/issues/26).
+  - its CA certificate;
+  - its command-signing public keys (agentux-protocol ADR 0022).
 
   `require_approval` still applies: an unapproved node has a certificate but is refused until approved.
-- **The CA.**
-  - A per-instance CA, created at Command's first start and used for nothing else.
-  - Its key is a Podman secret by default. With 0030, OpenBao `pki` can hold it, or Command can sign through `transit` so the key never leaves OpenBao.
-  - The CA key is part of what the operator backs up with the secrets, not with the database. After a restore, the same CA keeps every issued certificate valid. Losing the CA key means re-enrolling every node, and the backup docs must say so.
-- **The certificate.**
-  - The identity is a SAN URI, `agentux://<instance-id>/<organization>/<node-id>`, and nothing else is trusted for identity.
-  - Lifetime is 30 days.
-  - The node renews when a third of the lifetime is left, over its authenticated connection, with a new key each time (an AUXP `node.certificate.renew` with a CSR). Each renewal rotates the key, which bounds how long a key copied without anyone noticing stays useful.
-  - **Command records the node's current certificate** (its serial and issue time) and accepts only that one, plus the previous one for a short overlap while a renewal completes. An older certificate for the same URI is refused even before it expires. Without this, a copied key and certificate would stay usable until their own expiry (up to 30 days), whatever the renewals. The issue time, not only the serial, is what is compared, so that after Command is restored from a backup a certificate issued after the backup is still newer than the recorded one.
-  - A node offline past expiry re-enrolls with a new token.
+- **The node checks what it receives.** A proxy at enrollment could otherwise swap the CA certificate or the command-signing key for its own. The enrollment token carries a trust anchor, a hash of both (the `auxe2_` token defined in agentux-protocol ADR 0022), and the node refuses an enrollment whose answer does not match it. The fields and the token format are defined there, in one place.
+- **Enrollment reaches Command's own TLS.** Like node traffic (below), `POST /v1/enroll` must not be terminated by a proxy: a terminating proxy sees the single-use token and could redeem it first with a CSR of its own. A TLS terminator passes `/v1/enroll` through by SNI, on the nodes' host name.
+- **What the node keeps the CA certificate for.** To check that the certificates it receives at renewal come from its Command's CA, and later to verify mesh peers ([agentux#57](https://github.com/agentux-os/agentux/issues/57)). Command's own server certificate is still verified against the system trust store, as today.
+
+### The CA's key: created by the operator, backed up with the secrets
+
+- **The operator creates it**, once, with a command shipped in the bundle (for example `agentux-command-keys init`). It creates the CA and the command-signing key of agentux-protocol ADR 0022, stores both as Podman secrets, and writes an encrypted copy, protected by a passphrase the operator chooses, for the operator to keep with the other secrets. Command does not create the CA: a container can not create Podman secrets, and a key made inside it would be in no backup, since the backup is a `pg_dump` (`deploy/scripts/backup.sh`).
+- **Upgrade.** `profile-command` refuses a bundle whose Quadlets name a Podman secret that does not exist. The release that introduces the CA therefore documents running the command before installing the bundle, and `profile-command` points to it when the secret is missing.
+- **With OpenBao (0030),** the CA key and the command-signing key can stay in OpenBao `transit`: Command asks `transit` to sign certificates and commands, and the keys never leave OpenBao. That is the only place where Command calls OpenBao directly; it does not use the `pki` engine as its node CA.
+- **Restore.** After a restore, the same CA keeps every issued certificate valid. Losing the CA key means re-enrolling every node, and the backup docs say so.
+
+### The CA's lifetime, rotation and compromise
+
+- **Lifetime.** The CA certificate is valid for 10 years. The Office warns a year before it expires.
+- **Planned rotation.** The operator creates a new CA. Command signs renewals with it, and announces it to nodes in a signed `node.keys` command (agentux-protocol ADR 0022), which also carries the new trust anchor. Command accepts certificates from both CAs until every certificate from the old one has expired (30 days), then retires it.
+- **Compromise.** A stolen CA key can issue certificates for any node. Recovery: create a new CA and command-signing key, revoke the old CA in Command (Command refuses every certificate it issued at once), and re-enroll every node with new tokens. The Office lists the nodes not yet re-enrolled.
+
+### The certificate
+
+- The identity is a SAN URI, `agentux://<instance-id>/<organization>/<node-id>`, and nothing else is trusted for identity.
+- Lifetime is 30 days.
+- The node renews when a third of the lifetime is left, over its authenticated connection, with a new key each time (an AUXP `node.certificate.renew` with a CSR). Each renewal rotates the key, which bounds how long a key copied without anyone noticing stays useful.
+- **Command records the node's current certificate** (its serial and issue time) and accepts only that one, plus the previous one while a renewal completes: until the node first connects with the new certificate, or one hour after it was issued, whichever comes first. An older certificate for the same URI is refused even before it expires. Without this, a copied key and certificate would stay usable until their own expiry (up to 30 days), whatever the renewals. The issue time, not only the serial, is compared, so that after Command is restored from a backup a certificate issued after the backup is still newer than the recorded one.
+- **Enrollment replaces the record.** A revoked node's id may be enrolled again: `enroll.rs` updates the existing row (`ON CONFLICT … DO UPDATE`), and may even move it to another organization. The new node has the same URI. Enrollment therefore sets the new certificate as current and clears the previous one, so the old node's unexpired certificate is refused at once.
+- A node offline past expiry re-enrolls with a new token, or renews within a grace period (open questions).
 
 ### Revocation is Command's own list, checked on every connection
 
 - After the handshake, Command maps the certificate's URI to the node, and refuses it if the node is revoked, unapproved or in another organization, or if the certificate is not the node's current one (above). That is the check it makes on the bearer credential today.
-- The current-certificate check matters for a second reason: a revoked node's id may be enrolled again (agentux-command `src/enroll.rs`), and the new node has the same URI. Checking only the URI would let the old node's unexpired certificate act as the new node.
 - Revocation therefore takes effect at once, whatever the certificate's lifetime.
 - There is no CRL or OCSP: Command is the only party that verifies these certificates. If mesh peers ([agentux#57](https://github.com/agentux-os/agentux/issues/57)) later verify each other's certificates, they need Command's list too; that is part of that decision.
+- **Restoring a backup brings back the database's past.** Nodes revoked after the backup are active again, and a certificate that was current at the time of the backup is current again, even if it was stolen and replaced since. The restore procedure therefore re-applies every revocation made since the backup. The audit trail can not tell, because it lives in the database and is restored with it. So Command also writes every node revocation to its service log (the journal, outside the database), and the restore docs and the restore drill include re-applying the revocations logged after the backup's time. Nodes that renewed after the backup are not affected: their newer issue time wins.
 
 ### Command verifies client certificates itself, on the same port
 
@@ -68,20 +84,21 @@ The key exchange protects confidentiality, but identity still rests on the beare
   - Browsers present none and sign in with OIDC as today.
   - Service tokens keep working for automation.
   - rustls sends the CA's name as a hint (the verifier's default root hint subjects), so a browser offers a certificate only if it has one from Command's CA, and normally shows no prompt.
+- **What Command's TLS code needs.** The server config uses `with_no_client_auth()` today, and `TlsListener` hands axum only the peer's socket address (`src/tls.rs`). It needs the client verifier and an address type that also carries the verified peer certificate, so the node endpoints can read it.
 - The node endpoints (`POST /v1/protocol/messages` and the commands WebSocket `/v1/protocol/connect`) accept a verified node certificate, and during the migration also the bearer credential. The `/v1/nodes/...` routes are operator routes (list, approve, revoke, send a command) and keep OIDC and service tokens.
-- **Behind a TLS terminator,** node traffic must reach Command with its own TLS: the terminator passes it through by SNI, under a separate host name for nodes if needed. A terminator that verified certificates and forwarded the identity in a header would put node identity back in the proxy's hands, so it is not supported.
+- **Behind a TLS terminator,** node traffic and enrollment must reach Command with its own TLS: the terminator passes them through by SNI, under a separate host name for nodes if needed. A terminator that verified certificates and forwarded the identity in a header would put node identity back in the proxy's hands, so it is not supported.
 
 ### Migration from bearer credentials
 
-1. A Command release issues certificates at enrollment and renewal, and accepts both certificates and bearer credentials.
-2. A node release enrolls with a CSR. Nodes already enrolled get a certificate at their next connection: they authenticate once more with their bearer credential and send a CSR. From then on they connect with the certificate and delete the bearer credential.
+1. A Command release issues certificates at enrollment and renewal, and accepts both certificates and bearer credentials. The operator creates the CA first (above). `profile-command` checks readiness on `http://127.0.0.1:8080/readyz`; once Command serves its own TLS, that check moves to HTTPS.
+2. A node release enrolls with a CSR. Nodes already enrolled get a certificate at their next connection: they authenticate once more with their bearer credential and send a CSR. From then on they connect with the certificate and delete the bearer credential. As in agentux-protocol ADR 0022, the CA they receive this way is trusted on first use until the operator confirms it or the node re-enrolls.
 3. An organization setting, `nodeAuthentication: certificate`, refuses bearer credentials (enrolled credentials and static `AGENTUX_COMMAND_NODE_TOKENS`) once every node has a certificate. The Office shows which nodes still use one. `AGENTUX_COMMAND_INSECURE_OPEN_NODES` stays a development switch and is refused with this setting.
 
 ### Post-quantum
 
 - **Key exchange.** Hybrid X25519MLKEM768 from day one (already in place). This is the urgent part: traffic recorded today could be decrypted later.
-- **Authentication.** Ed25519 and P-256 certificates for now. ML-DSA (FIPS 204) is already available in the stack Command and the nodes use: rustls 0.23.46 with aws-lc-rs verifies and signs ML-DSA-44/65/87 in TLS 1.3, rustls-webpki 0.103.16 verifies ML-DSA certificates, and rcgen 0.14 can issue them behind its `aws_lc_rs_unstable` feature. What is missing is wide client and proxy support, and composite certificates (RFC 10073, November 2026) in rustls and webpki. Command's CA and new node keys move to ML-DSA or composite certificates at renewal, with no re-enrollment, once that is settled. A forged handshake needs a quantum computer at the time of the connection, so this can follow.
-- **TPM keys** stay P-256 until TPMs offer post-quantum signatures. The TPM 2.0 library specification added ML-DSA in version 1.85 (March 2026), but TPMs that implement it are not common yet. Until then a node can choose between a hardware-bound classical key and a post-quantum file key; that choice is open.
+- **Authentication.** Ed25519 and P-256 certificates for now. ML-DSA (FIPS 204) is already available in the stack Command and the nodes use: rustls 0.23.46 with aws-lc-rs verifies and signs ML-DSA-44/65/87 in TLS 1.3, rustls-webpki 0.103.16 verifies ML-DSA certificates, and rcgen 0.14 can issue them with its `aws_lc_rs` feature. What is missing is wide client and proxy support, and composite certificates (RFC 10073, November 2026) in rustls and webpki. Command's CA and new node keys move to ML-DSA or composite certificates, through a planned CA rotation and the next renewals, with no re-enrollment, once that is settled. A forged handshake needs a quantum computer at the time of the connection, so this can follow.
+- **TPM keys** stay P-256 until TPMs offer post-quantum signatures. The TPM 2.0 library specification version 1.85 (March 2026) adds ML-DSA, but TPMs that implement it are not common yet. Until then a node can choose between a hardware-bound classical key and a post-quantum file key; that choice is open.
 
 ## Consequences
 
@@ -92,10 +109,11 @@ The key exchange protects confidentiality, but identity still rests on the beare
 - Organizations need no PKI of their own.
 
 **Harder:**
-- Command runs a CA. Its key joins the secrets that must be backed up, and its loss means re-enrolling every node.
-- Renewal can fail. A node that cannot renew before expiry must re-enroll, so the Office has to show certificates close to expiry.
+- Command runs a CA. The operator creates its key, backs it up with the secrets and rotates it, and its loss or compromise means re-enrolling every node.
+- A restore must re-apply the revocations made since the backup.
+- Renewal can fail. A node that cannot renew before expiry must re-enroll or use the grace period, so the Office has to show certificates close to expiry.
 - TPM support adds a platform dependency (`tpm2` tooling on AgentUX OS, a signing path in the gateway), and a fallback for machines without a TPM.
-- Deployments that terminate TLS before Command must pass node traffic through.
+- Deployments that terminate TLS before Command must pass node traffic and enrollment through.
 
 **Given up:**
 - Using the organization's own PKI for node certificates. It could be added later as an alternative CA, but it is not the default.
@@ -104,8 +122,9 @@ The key exchange protects confidentiality, but identity still rests on the beare
 
 - **Keep bearer credentials, rotated often.** Simpler, but a copy still works until the next rotation, and the secret still crosses every hop.
 - **Request signatures with a shared secret (HMAC).** Command would have to keep each node's key in a form it can use, instead of a hash: a database leak would hand over every node. Rejected in the analysis that led to this ADR.
-- **Asymmetric request signatures instead of mTLS** (HTTP Message Signatures, RFC 9421). They protect each request through proxies, but leave the WebSocket's frames to a custom scheme, and they duplicate what TLS client authentication gives for the connection. Signed commands from Command to nodes are handled separately (agentux-protocol#26).
-- **The organization's PKI or OpenBao as the only CA.** That would make every deployment depend on infrastructure a small one does not have. OpenBao stays an option for the CA key (0030).
+- **Asymmetric request signatures instead of mTLS** (HTTP Message Signatures, RFC 9421). They protect each request through proxies, but leave the WebSocket's frames to a custom scheme, and they duplicate what TLS client authentication gives for the connection. Signed commands from Command to nodes are handled separately (agentux-protocol ADR 0022).
+- **The organization's PKI or OpenBao `pki` as the CA.** That would make every deployment depend on infrastructure a small one does not have. OpenBao stays an option for holding the CA key (`transit`, 0030).
+- **Command creates the CA at its first start.** No step for the operator, but the key would exist only inside the container's secret storage and in no backup.
 - **A terminator verifies certificates and forwards the identity.** This puts node identity back in a component Command cannot check.
 - **Long-lived certificates with CRL or OCSP.** That means infrastructure to run. Short lifetimes plus Command's own list give immediate revocation without it.
 
@@ -117,4 +136,4 @@ The key exchange protects confidentiality, but identity still rests on the beare
 - Whether renewal should also be possible over a fresh enrollment-like call when the node's certificate expired a short while ago (a grace period), to spare re-enrollment after a long holiday.
   - *Trade-off:* rustls' WebPKI verifier refuses an expired certificate in the handshake, so a grace period needs a separate renewal call where the node proves possession of the expired certificate's key (a signature over a nonce from Command, with the new CSR). It widens the window in which a stolen key is useful by the grace period, but only for the node's current certificate, which the current-certificate check above already limits.
   - *Recommendation:* allow it, bounded (for example one lifetime, 30 days, after expiry), only for the node's current certificate and a node that is neither revoked nor unapproved, and record it in the audit log. Beyond that, re-enroll.
-- The exact AUXP messages and schemas, in agentux-protocol.
+- The exact AUXP messages and schemas, in agentux-protocol (`node.certificate.renew`; the enrollment fields and `node.keys` are in agentux-protocol ADR 0022).
