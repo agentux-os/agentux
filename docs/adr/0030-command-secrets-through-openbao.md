@@ -52,7 +52,7 @@ Larger organizations already run a secrets manager and ask that Command take its
 Command reads those files as it does today, so for these secrets a rotation in OpenBao reaches the file at the Agent's next render, then Command at its next use, with no change to Command.
 
 **Two kinds of secret still need a restart until phase 2:**
-- **The values in `command.env`** (OIDC client secret, metrics token, events token, static node tokens). systemd reads that file as an `EnvironmentFile=` once, when the container starts. The Agent can render it, but its template must then produce the whole file, the settings that are not secret included, and a new value takes effect only when Command restarts.
+- **The values in `command.env`** (OIDC client secret, metrics token, events token, static node tokens). The Quadlet's `EnvironmentFile=` becomes `podman --env-file`, read when the container is created. The Agent can render it, but its template must then produce the whole file, the settings that are not secret included, and a new value takes effect only when Command restarts. The template's `exec` can run that restart after a render.
 - **The PostgreSQL password.** It is a Podman secret, which the Agent can not write. It stays a Podman secret, rotated by hand, until phase 2 reads it from a file.
 
 **Timing.** For key-value secrets, the Agent fetches again every `static_secret_render_interval` (5 minutes by default); leased secrets and certificates are fetched again before they expire. The documentation must give this delay.
@@ -66,6 +66,8 @@ Command reads those files as it does today, so for these secrets a rotation in O
    - set `perms` (0600, or 0640 with the group Command's container runs as), because the Agent creates new files 0644 otherwise;
    - set `backup = false`, because by default the Agent keeps the previous contents beside the file as `.bak`, which would leave the old secret on disk;
    - be mounted into Command's container as **directories**, never as single files. The Agent writes each file atomically (a temporary file in the same directory, synced, then renamed over the old one), so the file gets a new inode, and a bind mount of the single file would keep showing the old one.
+
+   Command's TLS certificate and key come from **one** template that renders a single `pkiCert` bundle (certificate, key and CA chain) into one file, and both `AGENTUX_COMMAND_TLS_CERT_FILE` and `AGENTUX_COMMAND_TLS_KEY_FILE` name that file. Two templates would each issue their own certificate, the pair would never match, and Command would keep the old one until it expires. Command reads only the certificates from the first variable's file and only the key from the second's (`pem_file_iter` and `from_pem_file` in `src/tls.rs`), so one file works.
 
    Command's TLS certificate from `pki` works from this phase, since Command already reloads it (agentux-command#120). Nodes trust the system's CAs (agentux-core#155), so the root of the organization's `pki` must be in the system trust store of every node, and of the operators' browsers. No Command change.
 2. **Every secret from a file.** `*_FILE` variants of the secrets that come from the environment (OIDC client secret, metrics token, events token, static node tokens, and the PostgreSQL password), read at use or reloaded on change. Then every secret rotates without a restart, from OpenBao or from a plain file.
