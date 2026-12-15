@@ -139,6 +139,21 @@ changes; nobody reviews their own edits, and reviewing needs
 inside runs. A rollback is a new draft from an earlier version's document,
 published like any other; published versions are never edited.
 
+## Node authentication
+
+`organization.node_authentication` (optional), how the organization's nodes
+prove who they are to Command ([ADR 0031](../adr/0031-node-identity-with-mtls.md)):
+
+- `certificate`: only with their node certificate, over Command's own TLS.
+  Command refuses their bearer credentials and static tokens, and closes the
+  command connections opened with them. Command refuses to publish it
+  without its node CA.
+- absent: with a certificate or a bearer credential, during the migration.
+
+Command records each change in the organization's audit log
+(`organization.node_authentication.changed`). Set it once the Office shows
+no node still connecting with a credential.
+
 ## Invariants
 
 - Every referenced area, role, mission, workflow, gate, agent and node exists
