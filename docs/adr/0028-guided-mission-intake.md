@@ -45,3 +45,17 @@ Intake starts as **option 3, a guided form with no model**. Option 1 is the next
 
 - **A node's agent first**: no new provider in Command, but every intake depends on a node being online and on a new AUXP method and capability in protocol, Core and Command. The form is needed as its fallback anyway, so it comes first.
 - **A provider configured in Command**: simple to reach, but it adds a model provider, an organization secret and rules for what goal text leaves the organization to Command, which today holds no model ([0022](0022-core-command-responsibility-boundary.md): Core executes, Command orchestrates).
+
+## Amendment: Agent-assisted drafting (option 1)
+
+- **Date:** 2026-12-23
+- **Issue:** [agentux#55](https://github.com/agentux-os/agentux/issues/55)
+
+When an organization designates at least one node for intake drafting, an operator may ask that node's agent to draft the same guided intake proposal. The plain form remains unchanged and is the fallback whenever drafting is unavailable.
+
+- **Designated nodes and governance:** Drafting nodes are listed explicitly in the organization's published definition under `organization.intake.drafting_nodes` (array of node IDs referencing `nodes`). Only editors holding `organization.edit` / `organization.publish` (with review approval when `publication_policy` is `review-required`) may change that list. Each node's local policy (`/etc/agentux/node-policy.yaml`, `commands.intake.draft`, default `allow`) stays authoritative: a node that denies `intake.draft` does not advertise `intake.draft.v1` and refuses requests.
+- **Goal text privacy and retention:** The operator's goal text is sent only to an online designated node of the caller's own organization — never to an undesignated node or another organization. Command does not persist goal text in PostgreSQL and never writes goal text to the audit trail or server logs by default.
+- **What the drafting agent sees:** Only the bounded operator goal (at most 4,000 characters), the organization's startable published missions (`id`, `name`, `area`, `successCriteria`, `requiredHarnesses`), optional declared `organization.intake.repositories`, and the organization's online node IDs (names only). Never other organizations' data, secrets, worktrees, tools, or repository access: drafting runs through the node's read-only helper path.
+- **Limits and timeout:** Per-operator rate limit of 10 drafts per minute, per-organization rate limit of 30 drafts per minute, a 45-second end-to-end timeout at Command, and a 35-second agent timeout on the node. On unavailability, refusal, timeout, or rate limit, Command returns a clear reason and the Console keeps the plain guided form usable.
+- **Audit:** Every drafting attempt records an `intake.draft` audit entry with the actor, organization, designated node ID (if selected), outcome (`drafted`, `no_mission_fits`, `unavailable`, `timeout`, `refused`, `rate_limited`), and matched `missionId` (when drafted) — never the goal text.
+- **Confirmation invariant unchanged:** A draft only fills the Console's form fields and marks them as agent-filled. Nothing is submitted until the operator reviews and confirms the proposal.
