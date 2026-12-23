@@ -154,6 +154,28 @@ Command records each change in the organization's audit log
 (`organization.node_authentication.changed`). Set it once the Office shows
 no node still connecting with a credential.
 
+## Mission intake drafting
+
+`organization.intake` (optional) configures agent-assisted mission intake
+drafting ([ADR 0028](../adr/0028-guided-mission-intake.md), option 1):
+
+```json
+{
+  "organization": {
+    "intake": {
+      "drafting_nodes": ["node-sao-paulo"],
+      "repositories": ["https://git.example.org/acme/app.git"]
+    }
+  }
+}
+```
+
+- `drafting_nodes` (optional array of node IDs): each entry MUST exist in
+  `nodes`. Absent or empty disables agent-assisted intake drafting for the
+  organization.
+- `repositories` (optional array of non-empty repository URLs): optional hints
+  passed to the drafting agent so it can suggest a known repository.
+
 ## Invariants
 
 - Every referenced area, role, mission, workflow, gate, agent and node exists
